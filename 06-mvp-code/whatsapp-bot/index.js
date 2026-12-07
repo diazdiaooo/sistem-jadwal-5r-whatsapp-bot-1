@@ -6,6 +6,7 @@
 - dengan WhatsApp (Perangkat tertaut) milik nomor bot.
  */
 import crypto from "node:crypto";
+import fs from "node:fs";
 if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
 
 import "dotenv/config";
@@ -35,17 +36,15 @@ if (!BOT_API_KEY) {
 const limiter = createRateLimiter(RATE);
 const dedupe = createDedupe(10 * 60_000);
 const queues = createSenderQueues();
-const MAX_AGE_SEC = 120; // pesan lebih tua dari ini (backlog offline) diabaikan agar perintah lama tidak dieksekusi ulang
+const MAX_AGE_SEC = 120;
 setInterval(() => limiter.prune(), 60_000).unref();
 
-// Notifikasi massal dikirim di latar (jeda 1,2 dtk antar pesan) tanpa menahan pemrosesan pesan masuk
 let currentSock = null;
 const outbox = createOutbox(
   (n) => currentSock.sendMessage(`${n.to}@s.whatsapp.net`, payloadPesan(n)),
   { onError: (n, e) => logger.warn({ to: maskPhone(n.to), err: e.message }, "gagal kirim notifikasi") }
 );
 
-/** Ambil nomor telepon pengirim. WhatsApp kadang memakai alamat @lid; nomor asli ada di field alternatif. */
 function phoneOf(key) {
   const cands = [key.senderPn, key.remoteJidAlt, key.participantPn, key.remoteJid];
   for (const c of cands) {
@@ -68,7 +67,7 @@ async function callApi(payload) {
 async function onMessage(sock, msg) {
   const key = msg.key;
   if (!msg.message || key.fromMe) return;
-  if (!key.remoteJid || key.remoteJid === "status@broadcast" || key.remoteJid.endsWith("@g.us")) return; // hanya chat pribadi
+  if (!key.remoteJid || key.remoteJid === "status@broadcast" || key.remoteJid.endsWith("@g.us")) return;
 
   if (isStale(msg.messageTimestamp, Date.now(), MAX_AGE_SEC)) return;
   if (key.id && dedupe.isDuplicate(key.id)) return;
@@ -79,7 +78,7 @@ async function onMessage(sock, msg) {
     await sock.sendMessage(jid, { text: "Nomor kamu belum bisa dikenali oleh bot. Hubungi Admin 5R." });
     return;
   }
-  if (limiter.limited(from)) return; // abaikan diam-diam bila spam
+  if (limiter.limited(from)) return;
 
   const m = msg.message;
   const btnId = m.buttonsResponseMessage?.selectedButtonId ?? m.templateButtonReplyMessage?.selectedId ?? null;
@@ -154,10 +153,11 @@ async function start() {
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
-        console.error("Sesi logout. Hapus folder ./auth lalu jalankan ulang untuk scan QR baru.");
+        console.error("Sesi logout. Menghapus folder ./auth dan restart...");
+        fs.rmSync("./auth", { recursive: true, force: true });
         process.exit(1);
       }
-      if (reconnectTimer) return; // cegah soket ganda (dan balasan ganda) bila event close muncul berulang
+      if (reconnectTimer) return;
       const delay = Math.min(30_000, 1000 * 2 ** attempt++);
       console.log(`Koneksi terputus (code ${code}), menyambung ulang dalam ${delay / 1000} dtk...`);
       reconnectTimer = setTimeout(() => { reconnectTimer = null; start(); }, delay);
