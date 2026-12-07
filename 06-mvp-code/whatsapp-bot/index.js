@@ -1,9 +1,6 @@
 /**
-- Gateway WhatsApp (Baileys) - hanya TRANSPORT.
-- Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
- *
-- Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR atau pakai PAIRING_PHONE
-- dengan WhatsApp (Perangkat tertaut) milik nomor bot.
+ * Gateway WhatsApp (Baileys) - hanya TRANSPORT.
+ * Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -45,10 +42,20 @@ const outbox = createOutbox(
   { onError: (n, e) => logger.warn({ to: maskPhone(n.to), err: e.message }, "gagal kirim notifikasi") }
 );
 
-function phoneOf(key) {
-  const cands = [key.senderPn, key.remoteJidAlt, key.participantPn, key.remoteJid];
+/** Ambil nomor telepon pengirim secara aman (mendukung string JID standar maupun @lid). */
+async function phoneOf(sock, key) {
+  const cands = [key?.senderPn, key?.remoteJidAlt, key?.participantPn, key?.remoteJid];
   for (const c of cands) {
-    if (c && c.endsWith("@s.whatsapp.net")) return c.split("@")[0].split(":")[0];
+    if (typeof c === "string" && c.endsWith("@s.whatsapp.net")) {
+      return c.split("@")[0].split(":")[0];
+    }
+  }
+  const lid = cands.find((c) => typeof c === "string" && c.endsWith("@lid"));
+  if (lid && sock?.signalRepository?.lidMapping?.getPNForLID) {
+    try {
+      const pn = await sock.signalRepository.lidMapping.getPNForLID(lid);
+      if (typeof pn === "string") return pn.split("@")[0].split(":")[0];
+    } catch {}
   }
   return null;
 }
@@ -73,7 +80,7 @@ async function onMessage(sock, msg) {
   if (key.id && dedupe.isDuplicate(key.id)) return;
 
   const jid = key.remoteJid;
-  const from = phoneOf(key);
+  const from = await phoneOf(sock, key);
   if (!from) {
     await sock.sendMessage(jid, { text: "Nomor kamu belum bisa dikenali oleh bot. Hubungi Admin 5R." });
     return;
