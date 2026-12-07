@@ -5,6 +5,9 @@
 - Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR dengan WhatsApp
 - (Perangkat tertaut) milik nomor bot.
  */
+import crypto from "node:crypto";
+if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
+
 import "dotenv/config";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
