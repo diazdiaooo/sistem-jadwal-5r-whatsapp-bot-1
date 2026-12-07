@@ -1,20 +1,23 @@
 /**
- * Gateway WhatsApp (Baileys) - hanya TRANSPORT.
- * Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
+- Gateway WhatsApp (Baileys) - hanya TRANSPORT.
+- Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
  *
- * Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR dengan WhatsApp
- * (Perangkat tertaut) milik nomor bot.
+- Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR dengan WhatsApp
+- (Perangkat tertaut) milik nomor bot.
  */
 import "dotenv/config";
 import pino from "pino";
 import qrcode from "qrcode-terminal";
-import makeWASocket, {
+import * as baileys from "@whiskeysockets/baileys";
+import { createOutbox, createSenderQueues, createDedupe, createRateLimiter, isStale, maskPhone, sendReply, payloadPesan } from "./lib.js";
+
+const makeWASocket = baileys.makeWASocket ?? baileys.default?.makeWASocket ?? baileys.default;
+const {
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
   downloadMediaMessage,
   DisconnectReason,
-} from "@whiskeysockets/baileys";
-import { createOutbox, createSenderQueues, createDedupe, createRateLimiter, isStale, maskPhone, sendReply, payloadPesan } from "./lib.js";
+} = baileys;
 
 const API_URL = process.env.API_URL ?? "http://localhost:3000";
 const BOT_API_KEY = process.env.BOT_API_KEY ?? "";
