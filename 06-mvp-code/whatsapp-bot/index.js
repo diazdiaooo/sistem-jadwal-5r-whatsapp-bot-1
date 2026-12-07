@@ -130,6 +130,7 @@ async function start() {
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr) {
       console.log("Scan QR ini dengan WhatsApp (Perangkat tertaut):");
+      console.log(`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qr)}`);
       qrcode.generate(qr, { small: true });
     }
     if (connection === "open") { attempt = 0; console.log("Bot terhubung."); }
