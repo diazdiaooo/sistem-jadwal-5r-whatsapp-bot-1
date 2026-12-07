@@ -2,15 +2,14 @@
 - Gateway WhatsApp (Baileys) - hanya TRANSPORT.
 - Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
  *
-- Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR dengan WhatsApp
-- (Perangkat tertaut) milik nomor bot.
+- Jalankan: npm install && cp .env.example .env && npm start, lalu scan QR atau pakai PAIRING_PHONE
+- dengan WhatsApp (Perangkat tertaut) milik nomor bot.
  */
 import crypto from "node:crypto";
 if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
 
 import "dotenv/config";
 import pino from "pino";
-import qrcode from "qrcode-terminal";
 import * as baileys from "@whiskeysockets/baileys";
 import { createOutbox, createSenderQueues, createDedupe, createRateLimiter, isStale, maskPhone, sendReply, payloadPesan } from "./lib.js";
 
@@ -123,15 +122,33 @@ let reconnectTimer = null;
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState("./auth");
   const { version } = await fetchLatestBaileysVersion();
-  const sock = makeWASocket({ version, auth: state, logger, browser: ["Jadwal 5R", "Chrome", "1.0"] });
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger,
+    browser: ["Ubuntu", "Chrome", "20.0.04"],
+    syncFullHistory: false,
+  });
 
   currentSock = sock;
   sock.ev.on("creds.update", saveCreds);
+
+  const pairingPhone = (process.env.PAIRING_PHONE ?? "").replace(/\D/g, "");
+  if (pairingPhone && !sock.authState.creds.registered) {
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(pairingPhone);
+        console.log(`=== KODE PAIRING WHATSAPP: ${code} ===`);
+      } catch (e) {
+        logger.error({ err: e.message }, "gagal meminta pairing code");
+      }
+    }, 3000);
+  }
+
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
-    if (qr) {
+    if (qr && !pairingPhone) {
       console.log("Scan QR ini dengan WhatsApp (Perangkat tertaut):");
       console.log(`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qr)}`);
-      qrcode.generate(qr, { small: true });
     }
     if (connection === "open") { attempt = 0; console.log("Bot terhubung."); }
     if (connection === "close") {
@@ -142,7 +159,7 @@ async function start() {
       }
       if (reconnectTimer) return; // cegah soket ganda (dan balasan ganda) bila event close muncul berulang
       const delay = Math.min(30_000, 1000 * 2 ** attempt++);
-      console.log(`Koneksi terputus, menyambung ulang dalam ${delay / 1000} dtk...`);
+      console.log(`Koneksi terputus (code ${code}), menyambung ulang dalam ${delay / 1000} dtk...`);
       reconnectTimer = setTimeout(() => { reconnectTimer = null; start(); }, delay);
     }
   });
