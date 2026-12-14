@@ -40,7 +40,7 @@ setInterval(() => limiter.prune(), 60_000).unref();
 
 let currentSock = null;
 const outbox = createOutbox(
- (n) => currentSock.sendMessage(n.to + "@s.whatsapp.net", payloadPesan(n)),
+  (n) => currentSock.sendMessage(n.to + "@s.whatsapp.net", payloadPesan(n)),
   { onError: (n, e) => logger.warn({ to: maskPhone(n.to), err: e.message }, "gagal kirim notifikasi") }
 );
 
@@ -75,13 +75,13 @@ async function phoneOf(sock, key) {
 }
 
 async function callApi(payload) {
-  const res = await fetch(${API_URL}/api/bot, {
+  const res = await fetch(API_URL + "/api/bot", {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-key": BOT_API_KEY },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(API ${res.status});
+  if (!res.ok) throw new Error("API " + res.status);
   return res.json();
 }
 
@@ -153,7 +153,7 @@ function scheduleReconnect(delayMs) {
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version, isLatest } = await fetchLatestBaileysVersion();
-  console.log(Menggunakan WA Web v${version.join(".")} (latest: ${isLatest}));
+  console.log("Menggunakan WA Web v" + version.join(".") + " (latest: " + isLatest + ")");
 
   const sock = makeWASocket({
     version,
@@ -174,7 +174,7 @@ async function start() {
     setTimeout(async () => {
       try {
         const code = await sock.requestPairingCode(pairingPhone);
-        console.log(=== KODE PAIRING WHATSAPP: ${code} ===);
+        console.log("=== KODE PAIRING WHATSAPP: " + code + " ===");
       } catch (e) {
         logger.error({ err: e.message }, "gagal meminta pairing code");
       }
@@ -184,7 +184,7 @@ async function start() {
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr && !pairingPhone) {
       console.log("Scan QR ini dengan WhatsApp (Perangkat tertaut):");
-      console.log(https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qr)});
+      console.log("https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=" + encodeURIComponent(qr));
     }
     if (connection === "open") {
       attempt = 0;
@@ -198,7 +198,7 @@ async function start() {
         process.exit(1);
       }
       const delay = Math.min(30_000, 1000 * 2 ** attempt++);
-      console.log(Koneksi terputus (code ${code}), menyambung ulang dalam ${delay / 1000} dtk...);
+      console.log("Koneksi terputus (code " + code + "), menyambung ulang dalam " + (delay / 1000) + " dtk...");
       scheduleReconnect(delay);
     }
   });
