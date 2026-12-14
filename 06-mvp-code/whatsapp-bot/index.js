@@ -1,9 +1,10 @@
 /**
- * Gateway WhatsApp (Baileys) - hanya TRANSPORT.
- * Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
+- Gateway WhatsApp (Baileys) - hanya TRANSPORT.
+- Semua logika perintah, RBAC, dan database ada di web-app (POST /api/bot).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 if (!globalThis.crypto) globalThis.crypto = crypto.webcrypto;
 
 import "dotenv/config";
@@ -21,6 +22,7 @@ const {
 
 const API_URL = process.env.API_URL ?? "http://localhost:3000";
 const BOT_API_KEY = process.env.BOT_API_KEY ?? "";
+const AUTH_DIR = process.env.AUTH_DIR ?? "./auth";
 const RATE = Number(process.env.RATE_LIMIT_PER_MIN ?? 20);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const logger = pino({ level: "warn" });
@@ -38,9 +40,21 @@ setInterval(() => limiter.prune(), 60_000).unref();
 
 let currentSock = null;
 const outbox = createOutbox(
-  (n) => currentSock.sendMessage(`${n.to}@s.whatsapp.net`, payloadPesan(n)),
+  (n) => currentSock.sendMessage(${n.to}@s.whatsapp.net, payloadPesan(n)),
   { onError: (n, e) => logger.warn({ to: maskPhone(n.to), err: e.message }, "gagal kirim notifikasi") }
 );
+
+/** Hapus isi folder auth tanpa menghapus foldernya (aman untuk Railway Volume). */
+function clearAuthDir(dirPath) {
+  try {
+    if (!fs.existsSync(dirPath)) return;
+    for (const entry of fs.readdirSync(dirPath)) {
+      fs.rmSync(path.join(dirPath, entry), { recursive: true, force: true });
+    }
+  } catch (err) {
+    console.error("Gagal membersihkan isi folder auth:", err);
+  }
+}
 
 /** Ambil nomor telepon pengirim secara aman (mendukung string JID standar maupun @lid). */
 async function phoneOf(sock, key) {
@@ -61,13 +75,13 @@ async function phoneOf(sock, key) {
 }
 
 async function callApi(payload) {
-  const res = await fetch(`${API_URL}/api/bot`, {
+  const res = await fetch(${API_URL}/api/bot, {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-key": BOT_API_KEY },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!res.ok) throw new Error(`API ${res.status}`);
+  if (!res.ok) throw new Error(API ${res.status});
   return res.json();
 }
 
@@ -125,15 +139,31 @@ async function onMessage(sock, msg) {
 let attempt = 0;
 let reconnectTimer = null;
 
+function scheduleReconnect(delayMs) {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    start().catch((err) => {
+      logger.error({ err: String(err) }, "gagal restart koneksi");
+      scheduleReconnect(5000);
+    });
+  }, delayMs);
+}
+
 async function start() {
-  const { state, saveCreds } = await useMultiFileAuthState("./auth");
-  const { version } = await fetchLatestBaileysVersion();
+  const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  const { version, isLatest } = await fetchLatestBaileysVersion();
+  console.log(Menggunakan WA Web v${version.join(".")} (latest: ${isLatest}));
+
   const sock = makeWASocket({
     version,
     auth: state,
     logger,
     browser: ["Ubuntu", "Chrome", "20.0.04"],
     syncFullHistory: false,
+    markOnlineOnConnect: false,
+    connectTimeoutMs: 60_000,
+    retryRequestDelayMs: 2000,
   });
 
   currentSock = sock;
@@ -144,7 +174,7 @@ async function start() {
     setTimeout(async () => {
       try {
         const code = await sock.requestPairingCode(pairingPhone);
-        console.log(`=== KODE PAIRING WHATSAPP: ${code} ===`);
+        console.log(=== KODE PAIRING WHATSAPP: ${code} ===);
       } catch (e) {
         logger.error({ err: e.message }, "gagal meminta pairing code");
       }
@@ -154,31 +184,41 @@ async function start() {
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr && !pairingPhone) {
       console.log("Scan QR ini dengan WhatsApp (Perangkat tertaut):");
-      console.log(`https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qr)}`);
+      console.log(https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qr)});
     }
-    if (connection === "open") { attempt = 0; console.log("Bot terhubung."); }
+    if (connection === "open") {
+      attempt = 0;
+      console.log("Bot terhubung.");
+    }
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
-        console.error("Sesi logout. Menghapus folder ./auth dan restart...");
-        fs.rmSync("./auth", { recursive: true, force: true });
+        console.error("Sesi logout. Membersihkan isi folder ./auth dan restart...");
+        clearAuthDir(AUTH_DIR);
         process.exit(1);
       }
-      if (reconnectTimer) return;
       const delay = Math.min(30_000, 1000 * 2 ** attempt++);
-      console.log(`Koneksi terputus (code ${code}), menyambung ulang dalam ${delay / 1000} dtk...`);
-      reconnectTimer = setTimeout(() => { reconnectTimer = null; start(); }, delay);
+      console.log(Koneksi terputus (code ${code}), menyambung ulang dalam ${delay / 1000} dtk...);
+      scheduleReconnect(delay);
     }
   });
+
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     if (type !== "notify") return;
     for (const msg of messages) {
       queues.run(msg.key.remoteJid ?? "?", async () => {
-        try { await onMessage(sock, msg); } catch (e) { logger.error({ err: e.message }, "handler gagal"); }
+        try {
+          await onMessage(sock, msg);
+        } catch (e) {
+          logger.error({ err: e.message }, "handler gagal");
+        }
       });
     }
   });
 }
 
 process.on("unhandledRejection", (e) => logger.error({ err: String(e) }, "unhandledRejection"));
-start();
+start().catch((err) => {
+  logger.error({ err: String(err) }, "gagal memulai bot");
+  scheduleReconnect(5000);
+});
