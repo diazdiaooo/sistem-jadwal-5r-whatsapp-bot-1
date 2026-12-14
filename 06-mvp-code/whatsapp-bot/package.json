@@ -8,7 +8,7 @@
     "test": "node --test tests/lib.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": "20"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "latest",
