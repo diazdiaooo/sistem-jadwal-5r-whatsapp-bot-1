@@ -40,7 +40,7 @@ setInterval(() => limiter.prune(), 60_000).unref();
 
 let currentSock = null;
 const outbox = createOutbox(
-  (n) => currentSock.sendMessage(${n.to}@s.whatsapp.net, payloadPesan(n)),
+ (n) => currentSock.sendMessage(n.to + "@s.whatsapp.net", payloadPesan(n)),
   { onError: (n, e) => logger.warn({ to: maskPhone(n.to), err: e.message }, "gagal kirim notifikasi") }
 );
 
